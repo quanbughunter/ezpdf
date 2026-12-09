@@ -13,6 +13,9 @@
  *    same rendering makes the page organizer's thumbnails
  *  - pages: puts a document together from pages of the open one, other PDFs
  *    and blank pages (page-ops.ts): rearranging, extracting, splitting
+ *  - "Làm sáng bản quét": the scanned pictures of the pages run through the
+ *    scan filters and put back in place (scan-clean.ts), with a preview of
+ *    one page before and after
  * Runs off the UI thread; the document never leaves the device.
  */
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
@@ -23,6 +26,8 @@ import { Wasm } from './wasm';
 import { jpegWithDpi, pngWithDpi } from './image-meta';
 import { lumaOf, tiffPage, type TiffPage } from './tiff-write';
 import { addTextLayer, pageScan, type OcrTextPage, type PageScan } from './ocr-pdf';
+import { cleanPage, scanPages, ScanCleanError, type CleanFilter, type CleanReport, type ScanPageInfo } from './scan-clean';
+import type { Img } from '../scan/process';
 
 export interface ExportRequest {
   id: number;
@@ -81,7 +86,25 @@ export interface PagesRequest {
   fontUrl: string;
 }
 
-export type WorkerRequest = ExportRequest | EditRequest | RenderRequest | PagesRequest | OcrPdfRequest;
+/** "Làm sáng bản quét" (scan-clean.ts) */
+export type CleanRequest =
+  | { id: number; kind: 'clean-open'; bytes: ArrayBuffer; wasmUrl: string }
+  /** one page before and after, drawn at `dpi` and turned to `rotation` (absolute quarter turns) */
+  | { id: number; kind: 'clean-preview'; session: number; pageIndex: number; filter: CleanFilter; dpi: number; rotation?: number }
+  /** cleans one page of the session's working copy */
+  | { id: number; kind: 'clean-page'; session: number; pageIndex: number; filter: CleanFilter }
+  | { id: number; kind: 'clean-save'; session: number }
+  | { id: number; kind: 'clean-close'; session: number };
+
+export type CleanResponse =
+  | { id: number; ok: true; session: number; pages: ScanPageInfo[] }
+  | { id: number; ok: true; before: Blob; after: Blob | null; width: number; height: number }
+  | { id: number; ok: true; report: CleanReport | null }
+  | { id: number; ok: true; bytes: ArrayBuffer }
+  | { id: number; ok: true }
+  | { id: number; ok: false; error: string; userError?: boolean };
+
+export type WorkerRequest = ExportRequest | EditRequest | RenderRequest | PagesRequest | OcrPdfRequest | CleanRequest;
 
 /**
  * How a rendered page is handed back. Printing takes the default (JPEG 0.92);
@@ -195,7 +218,7 @@ function closeSession(id: number) {
   new Wasm(s.m).free(s.srcPtr);
 }
 
-const post = (msg: ExportResponse | EditResponse | RenderResponse | PagesResponse | OcrPdfResponse, transfer: Transferable[] = []) =>
+const post = (msg: ExportResponse | EditResponse | RenderResponse | PagesResponse | OcrPdfResponse | CleanResponse, transfer: Transferable[] = []) =>
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(msg, transfer);
 
 async function handleEdit(req: EditRequest) {
@@ -260,13 +283,15 @@ const FPDF_REVERSE_BYTE_ORDER = 0x10;
  * appearance, the page's /Rotate applied (FPDF_GetPageWidthF and the render
  * both follow it), white paper.
  */
-async function renderPage(m: WrappedPdfiumModule, doc: number, pageIndex: number, dpi: number, unrotated = false, encode?: PageEncoding) {
+async function renderPage(m: WrappedPdfiumModule, doc: number, pageIndex: number, dpi: number, unrotated = false, encode?: PageEncoding, rotation?: number) {
   const page = m.FPDF_LoadPage(doc, pageIndex);
   if (!page) throw new Error(`Không đọc được trang ${pageIndex + 1}.`);
   let img: ImageData;
   try {
-    // unrotated: turned back by the page's own /Rotate (render rotation adds to it)
-    const back = unrotated ? (4 - (((m.FPDFPage_GetRotation(page) % 4) + 4) % 4)) % 4 : 0;
+    // unrotated: turned back by the page's own /Rotate (render rotation adds to it);
+    // rotation: turned to these absolute quarter turns, as the reader shows the page
+    const own = ((m.FPDFPage_GetRotation(page) % 4) + 4) % 4;
+    const back = rotation !== undefined ? (((rotation - own) % 4) + 4) % 4 : unrotated ? (4 - own) % 4 : 0;
     const sw = m.FPDF_GetPageWidthF(page), sh = m.FPDF_GetPageHeightF(page);
     const [pw, ph] = back % 2 ? [sh, sw] : [sw, sh];
     const width = Math.max(1, Math.round((pw * dpi) / 72));
@@ -398,8 +423,110 @@ async function handleOcrPdf(req: OcrPdfRequest) {
   }
 }
 
+// ---- "Làm sáng bản quét" -------------------------------------------------------
+
+interface CleanSession {
+  m: WrappedPdfiumModule;
+  srcPtr: number;
+  len: number;
+  /** the working copy the pages are cleaned in, opened on the first page */
+  doc: number;
+  /** requests still running (a JPEG being made): closing waits for them */
+  busy: number;
+  closing: boolean;
+}
+const cleanDocs = new Map<number, CleanSession>();
+
+async function encodeJpeg(img: Img): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(img.width, img.height);
+  canvas.getContext('2d')!.putImageData(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height), 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  if (blob.type !== 'image/jpeg') throw new Error('Máy này không tạo được ảnh JPEG.');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function loadCopy(s: CleanSession) {
+  const doc = s.m.FPDF_LoadMemDocument(s.srcPtr, s.len, '');
+  if (!doc) throw new Error(`PDFium không mở được tài liệu (mã lỗi ${s.m.FPDF_GetLastError()})`);
+  return doc;
+}
+
+function closeClean(id: number) {
+  const s = cleanDocs.get(id);
+  if (!s) return;
+  s.closing = true;
+  if (s.busy) return; // the running request closes it when it ends
+  cleanDocs.delete(id);
+  if (s.doc) s.m.FPDF_CloseDocument(s.doc);
+  new Wasm(s.m).free(s.srcPtr);
+}
+
+async function handleClean(req: CleanRequest) {
+  if (req.kind === 'clean-open') {
+    const m = await module(req.wasmUrl);
+    const w = new Wasm(m);
+    const bytes = new Uint8Array(req.bytes);
+    const srcPtr = w.copyIn(bytes);
+    const s: CleanSession = { m, srcPtr, len: bytes.byteLength, doc: 0, busy: 0, closing: false };
+    let probe = 0;
+    try {
+      probe = loadCopy(s);
+    } catch (e) {
+      w.free(srcPtr);
+      throw e;
+    }
+    try {
+      const pages = scanPages(m, probe);
+      const session = nextSession++;
+      cleanDocs.set(session, s);
+      return post({ id: req.id, ok: true, session, pages });
+    } finally {
+      m.FPDF_CloseDocument(probe);
+    }
+  }
+  if (req.kind === 'clean-close') {
+    closeClean(req.session);
+    return post({ id: req.id, ok: true });
+  }
+  const s = cleanDocs.get(req.session);
+  if (!s || s.closing) throw new ScanCleanError('Việc làm sáng đã dừng.');
+  s.busy++;
+  try {
+    if (req.kind === 'clean-preview') {
+      // a scratch copy: drawn, cleaned, drawn again, closed
+      const doc = loadCopy(s);
+      try {
+        const before = await renderPage(s.m, doc, req.pageIndex, req.dpi, false, undefined, req.rotation);
+        const report = await cleanPage(s.m, doc, req.pageIndex, req.filter, encodeJpeg);
+        const after = report ? await renderPage(s.m, doc, req.pageIndex, req.dpi, false, undefined, req.rotation) : null;
+        return post({ id: req.id, ok: true, before: before.image!, after: after?.image ?? null, width: before.width, height: before.height });
+      } finally {
+        s.m.FPDF_CloseDocument(doc);
+      }
+    }
+    if (req.kind === 'clean-page') {
+      s.doc ||= loadCopy(s);
+      return post({ id: req.id, ok: true, report: await cleanPage(s.m, s.doc, req.pageIndex, req.filter, encodeJpeg) });
+    }
+    s.doc ||= loadCopy(s);
+    const bytes = save(s.m, s.doc);
+    return post({ id: req.id, ok: true, bytes }, [bytes]);
+  } finally {
+    s.busy--;
+    if (s.closing && !s.busy) closeClean(req.session);
+  }
+}
+
 self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   const req = e.data;
+  if (req.kind === 'clean-open' || req.kind === 'clean-preview' || req.kind === 'clean-page' || req.kind === 'clean-save' || req.kind === 'clean-close') {
+    try {
+      await handleClean(req);
+    } catch (err) {
+      post({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err), userError: err instanceof ScanCleanError });
+    }
+    return;
+  }
   if (req.kind === 'ocr-pdf') {
     try {
       await handleOcrPdf(req);
@@ -440,7 +567,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     const buf = out.bytes.buffer.slice(out.bytes.byteOffset, out.bytes.byteOffset + out.bytes.byteLength) as ArrayBuffer;
     post({ id, ok: true, bytes: buf, report: out.report, ms: performance.now() - t0 }, [buf]);
   } catch (err) {
-    if (!sessions.size && !renderDocs.size) mod = null; // retry from scratch next time
+    if (!sessions.size && !renderDocs.size && !cleanDocs.size) mod = null; // retry from scratch next time
     post({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
   }
 };

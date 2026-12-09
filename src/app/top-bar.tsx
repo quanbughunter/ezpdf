@@ -48,7 +48,7 @@ import { usePlacement } from './images/placement';
 import { usePageRotation } from './page-rotation';
 import { isTouchFirst, useTextEdit } from './text-edit';
 import { usePointerTool, useSetPointerTool } from './viewer/hand';
-import { ImagesButton, MoreMenu, PrintButton, ShareButton } from './output-actions';
+import { BrightenButton, ImagesButton, MoreMenu, PrintButton, ShareButton } from './output-actions';
 import { useDraftText } from './use-draft-text';
 import { ToolboxIcon } from './pages/toolbox-icon';
 
@@ -77,6 +77,10 @@ interface Props {
   onPages: () => void;
   /** "Nhận dạng chữ (OCR)" of the open PDF (desktop app) */
   onOcr?: () => void;
+  /** "Làm sáng bản quét": grey scanned pages to white paper (in ⋮ on a phone) */
+  onBrighten?: () => void;
+  /** the document has scanned pages: the desktop bar shows "Làm sáng bản quét" */
+  hasScans?: boolean;
   onSearch: () => void;
   onExport: () => void;
   onClose: () => void;
@@ -112,10 +116,11 @@ export function TopBar(p: Props) {
         </IconAction>
       )}
       {p.documentId && p.compact && <CompactPage documentId={p.documentId} leftOpen={p.leftOpen} onToggleLeft={p.onToggleLeft} />}
-      <div className={p.compact ? 'min-w-1 flex-1' : 'min-w-4 flex-1'} />
+      <div className={p.compact ? 'min-w-1 flex-1' : 'min-w-2 flex-1'} />
       {p.documentId && (
         <>
-          <div className="mr-1 hidden max-w-64 min-w-0 flex-col items-end leading-tight md:flex">
+          {/* overflow hidden: when the bar is full the name and the state shrink away rather than push it wider */}
+          <div className="mr-1 hidden max-w-64 min-w-0 flex-col items-end overflow-hidden leading-tight md:flex">
             <span className="w-full truncate text-right text-[13px]" title={p.fileName}>
               {p.fileName}
             </span>
@@ -128,7 +133,7 @@ export function TopBar(p: Props) {
             <>
               <ToolsButton onClick={p.onPages} compact />
               <ShareButton />
-              <MoreMenu onClose={p.onClose} />
+              <MoreMenu onClose={p.onClose} onBrighten={p.onBrighten} />
             </>
           ) : (
             <IconAction label="Đóng tài liệu (nháp đã lưu trên máy)" onClick={p.onClose} testId="btn-close-doc">
@@ -146,6 +151,7 @@ export function TopBar(p: Props) {
             <>
               <BarDivider />
               <PrintButton />
+              {p.onBrighten && p.hasScans && <BrightenButton onClick={p.onBrighten} />}
               <ImagesButton />
               {p.onOcr && (
                 <IconAction label="Nhận dạng chữ (OCR): ra tệp Word hoặc PDF tìm được chữ" onClick={p.onOcr} testId="btn-ocr">
@@ -522,13 +528,17 @@ function SaveState({
       draft.kind === 'saved' ? `Nháp đã lưu ${hhmm(draft.at)} · chưa xuất` : draft.kind === 'none' ? 'Có thay đổi chưa xuất' : 'Đang lưu nháp…';
     return (
       <span
-        className="inline-flex items-center gap-1.5 text-xs text-warning"
+        className="inline-flex max-w-full items-center gap-1.5 text-xs text-warning"
         data-testid="state-dirty"
         data-draft={draft.kind}
         title={draft.kind === 'saved' ? 'Thay đổi đã lưu trên máy này, chưa có trong tệp xuất' : 'Có thay đổi chưa xuất'}
       >
-        <span className="size-1.5 rounded-full bg-warning" />
-        {!compact && <span data-testid={draft.kind === 'saved' ? 'state-draft-saved' : undefined}>{text}</span>}
+        <span className="size-1.5 shrink-0 rounded-full bg-warning" />
+        {!compact && (
+          <span className="truncate" data-testid={draft.kind === 'saved' ? 'state-draft-saved' : undefined}>
+            {text}
+          </span>
+        )}
       </span>
     );
   }

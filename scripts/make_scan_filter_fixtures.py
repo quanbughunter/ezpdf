@@ -372,8 +372,76 @@ c = finish('passport', img, 'trang hộ chiếu: giấy có hoa văn, ảnh màu
 c.update({'doc': 'passport', 'band': {'x0': 0.30, 'dx': 0.04, 'sigma': 0.055}})
 cases.append(c)
 
+# ---- a certificate copied grey: black print, a faint grey-blue stamp under a signature ----
+# (made up, like the passport). The kind of page a scanner or a copier leaves grey all
+# over; the stamp is so faint that 0.9.7's "Màu sạch" wiped it out with the grey.
+N_LABELS = {'paper': 0, 'print': 1, 'title': 2, 'stamp': 3, 'signature': 4, 'barcode': 20}
+doc = Image.new('RGB', (W, H), (255, 255, 255))
+lab = Image.new('L', (W, H), 0)
+d = ImageDraw.Draw(doc)
+dl = ImageDraw.Draw(lab)
+text((W // 2, 150), 'GIẤY XÁC NHẬN ĐĂNG KÝ', ImageFont.truetype(BOLD, 40), (0, 0, 0), N_LABELS['title'], 'mm')
+text((W // 2, 205), 'trong hệ thống bảo hiểm xã hội', ImageFont.truetype(SANS, 30), (0, 0, 0), N_LABELS['print'], 'mm')
+d.line((100, 250, W - 100, 250), fill=(0, 0, 0), width=2)
+dl.line((100, 250, W - 100, 250), fill=N_LABELS['print'], width=2)
+body = ImageFont.truetype(SANS, 27)
+rows = [('Số sổ', '012-345-678 90'), ('Họ', 'NGUYỄN'), ('Tên', 'VĂN BÌNH'), ('Ngày sinh', '15 tháng 3 năm 1999'),
+        ('Nơi sinh', 'BẮC GIANG'), ('Giới tính', 'NAM'), ('Ngày đăng ký', '20 tháng 10 năm 2023')]
+for i, (k, v_) in enumerate(rows):
+    text((130, 340 + i * 70), k, ImageFont.truetype(BOLD, 27), (0, 0, 0), N_LABELS['print'])
+    text((560, 340 + i * 70), v_, body, (0, 0, 0), N_LABELS['print'])
+# the stamp: two thin rings and lettering round them, grey-blue ink pressed lightly
+st = Image.new('L', (W, H), 0)
+ds = ImageDraw.Draw(st)
+cx, cy, R = 420, 1430, 150
+ds.ellipse((cx - R, cy - R, cx + R, cy + R), outline=255, width=3)
+ds.ellipse((cx - R + 34, cy - R + 34, cx + R - 34, cy + R - 34), outline=255, width=2)
+ring = ImageFont.truetype(SANS, 20)
+for k, ch in enumerate('CHI NHÁNH TRUNG TÂM DỊCH VỤ CÔNG * QUẬN BA ĐÌNH * '):
+    a = 2 * np.pi * k / 50 - np.pi / 2
+    glyph = Image.new('L', (30, 30), 0)
+    ImageDraw.Draw(glyph).text((15, 15), ch, font=ring, fill=255, anchor='mm')
+    glyph = glyph.rotate(-np.degrees(a) - 90, resample=Image.BICUBIC)
+    st.paste(255, (int(cx + (R - 17) * np.cos(a)) - 15, int(cy + (R - 17) * np.sin(a)) - 15), glyph)
+ds.text((cx, cy - 18), 'DỊCH VỤ', font=ImageFont.truetype(SANS, 26), fill=255, anchor='mm')
+ds.text((cx, cy + 18), 'CÔNG', font=ImageFont.truetype(SANS, 26), fill=255, anchor='mm')
+s_ = np.asarray(st).astype(np.float32) / 255 * (0.25 + 0.12 * rng.random((H, W)))
+arr = np.asarray(doc).astype(np.float32)
+arr = arr * (1 - s_[..., None]) + arr * (np.array([80, 100, 170], np.float32) / 255) * s_[..., None]
+doc = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+la = np.asarray(lab).copy()
+la[(s_ > 0.2) & (la == 0)] = N_LABELS['stamp']
+lab = Image.fromarray(la)
+d = ImageDraw.Draw(doc)
+dl = ImageDraw.Draw(lab)
+pts = [(300 + t * 3.2, 1450 - 70 * np.sin(t / 11.0) + 25 * np.cos(t / 3.1)) for t in range(80)]
+d.line(pts, fill=(25, 35, 95), width=3)
+dl.line(pts, fill=N_LABELS['signature'], width=3)
+text((130, 1560), 'Người cấp', body, (0, 0, 0), N_LABELS['print'])
+for k in range(70):  # a barcode
+    bw_ = 2 + (k * 7) % 3
+    x0 = 760 + k * 6
+    d.rectangle((x0, 1450, x0 + bw_ - 1, 1530), fill=(0, 0, 0))
+    dl.rectangle((x0, 1450, x0 + bw_ - 1, 1530), fill=N_LABELS['barcode'])
+doc.save(os.path.join(OUT, 'notice-truth.png'))
+lab.save(os.path.join(OUT, 'notice-labels.png'))
+truth3 = np.asarray(doc).astype(np.float32)
+# a copier's grey: the whole sheet at two thirds of white, a little darker to the lower left,
+# a cool cast; lower resolution and harder JPEG than a phone photo
+grey = 0.66 * (0.9 + 0.1 * smooth_step(0.6 + 0.6 * u - 0.5 * v))
+img = truth3 * grey[..., None] * np.array([0.99, 1.0, 1.02])
+img = np.asarray(Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).resize((W * 3 // 4, H * 3 // 4), Image.BILINEAR).resize((W, H), Image.BILINEAR)).astype(np.float32)
+# the table showing below the sheet's bottom edge, over the left part of the page
+strip = {'y0': H - 7, 'x1': int(W * 0.4)}
+img[strip['y0']:, :strip['x1']] = np.array([150, 112, 80], np.float32) + (np.arange(H - strip['y0'])[:, None, None] * 6)
+c = finish('notice', img, 'bản sao xám cả trang, con dấu xanh xám rất mờ dưới chữ ký, mép bàn lọt vào mép dưới')
+c['doc'] = 'notice'
+c['strip'] = strip
+cases.append(c)
+
 json.dump({'truth': 'truth.png', 'labels': 'labels.png', 'size': [W, H], 'label_ids': LABELS,
            'docs': {'report': {'truth': 'truth.png', 'labels': 'labels.png', 'label_ids': LABELS},
-                    'passport': {'truth': 'passport-truth.png', 'labels': 'passport-labels.png', 'label_ids': P_LABELS}},
+                    'passport': {'truth': 'passport-truth.png', 'labels': 'passport-labels.png', 'label_ids': P_LABELS},
+                    'notice': {'truth': 'notice-truth.png', 'labels': 'notice-labels.png', 'label_ids': N_LABELS}},
            'cases': cases}, open(os.path.join(OUT, 'cases.json'), 'w'), ensure_ascii=False, indent=1)
 print('wrote', len(cases), 'cases to', OUT)

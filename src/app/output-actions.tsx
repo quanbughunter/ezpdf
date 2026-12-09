@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ClipboardCopy, FolderSearch, ImageDown, Loader2, MoreVertical, Printer, Share2, X } from 'lucide-react';
+import { ClipboardCopy, FolderSearch, ImageDown, Loader2, MoreVertical, Printer, Share2, SunMedium, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -43,6 +43,23 @@ interface OutputApi {
 
 const OutputContext = createContext<OutputApi | null>(null);
 export const useOutput = () => useContext(OutputContext);
+
+/**
+ * A notice for after a change that reopens the document ("Làm sáng bản quét"):
+ * the provider of the reopened document shows it, with an "In" button that
+ * prints that document.
+ */
+export interface CarriedNotice {
+  text: string;
+  /** an "In" button beside the text */
+  offerPrint?: boolean;
+}
+let carried: CarriedNotice | null = null;
+const carryListeners = new Set<() => void>();
+export function carryNotice(n: CarriedNotice) {
+  carried = n;
+  carryListeners.forEach((l) => l());
+}
 
 const message = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : String(e));
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
@@ -175,6 +192,34 @@ export function OutputProvider({ session, children }: { session: DocumentSession
     }
   }, [buildOutput, platform]);
 
+  // a notice carried over a reopen (see carryNotice): after the effect above, which clears
+  // notices when another document opens
+  const printRef = useRef(print);
+  printRef.current = print;
+  useEffect(() => {
+    const take = () => {
+      const n = carried;
+      if (!n) return;
+      carried = null;
+      setNotice({
+        tone: 'info',
+        text: n.text,
+        action: n.offerPrint
+          ? {
+              label: 'In',
+              run: () => {
+                setNotice(null);
+                void printRef.current();
+              },
+            }
+          : undefined,
+      });
+    };
+    take();
+    carryListeners.add(take);
+    return () => void carryListeners.delete(take);
+  }, []);
+
   const api = useMemo<OutputApi>(
     () => ({
       busy,
@@ -269,6 +314,15 @@ export function PrintButton() {
   );
 }
 
+export function BrightenButton({ onClick }: { onClick: () => void }) {
+  const out = useOutput();
+  return (
+    <IconAction label={BRIGHTEN_LABEL} onClick={onClick} disabled={!!out?.busy} testId="btn-brighten">
+      <SunMedium />
+    </IconAction>
+  );
+}
+
 export const IMAGES_LABEL = 'Xuất thành ảnh (PNG, JPEG, TIFF)';
 
 export function ImagesButton() {
@@ -282,7 +336,9 @@ export function ImagesButton() {
 }
 
 /** Phone top bar: printing, pictures and closing share one menu, so the bar keeps its width. */
-export function MoreMenu({ onClose }: { onClose: () => void }) {
+export const BRIGHTEN_LABEL = 'Làm sáng bản quét: nền xám thành trắng để in';
+
+export function MoreMenu({ onClose, onBrighten }: { onClose: () => void; onBrighten?: () => void }) {
   const out = useOutput();
   return (
     <DropdownMenu>
@@ -295,6 +351,11 @@ export function MoreMenu({ onClose }: { onClose: () => void }) {
         <DropdownMenuItem data-testid="btn-print" disabled={!!out?.busy} onSelect={() => void out?.print()}>
           <Printer /> In tài liệu
         </DropdownMenuItem>
+        {onBrighten && (
+          <DropdownMenuItem data-testid="btn-brighten" disabled={!!out?.busy} onSelect={onBrighten}>
+            <SunMedium /> Làm sáng bản quét
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem data-testid="btn-images" disabled={!!out?.busy} onSelect={() => out?.setImagesOpen(true)}>
           <ImageDown /> Xuất thành ảnh
         </DropdownMenuItem>

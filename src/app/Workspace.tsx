@@ -28,6 +28,7 @@ import { ScanDialog } from './scan/ScanDialog';
 import { useRestingModes, useSetPointerTool, useSpaceToPan } from './viewer/hand';
 import { OutputProvider, PrintProgressOverlay, useOutput } from './output-actions';
 import { ImagesHost } from './to-images/ImagesDialog';
+import { useHasScans } from './brighten/has-scans';
 import { PageOrganizer } from './pages/PageOrganizer';
 import type { WordScreenHandle } from './word/WordScreen';
 import { DOCX_MIME } from '@/platform/types';
@@ -68,6 +69,7 @@ const WordScreen = lazy(() => import('./word/WordScreen').then((m) => ({ default
 const OcrDialog = lazy(() => import('./ocr/OcrDialog').then((m) => ({ default: m.OcrDialog })));
 const DocumentOcrDialog = lazy(() => import('./ocr/OcrDialog').then((m) => ({ default: m.DocumentOcrDialog })));
 const MergeDialog = lazy(() => import('./merge/MergeDialog').then((m) => ({ default: m.MergeDialog })));
+const BrightenDialog = lazy(() => import('./brighten/BrightenDialog').then((m) => ({ default: m.BrightenDialog })));
 
 /**
  * Resting modes (hand, select) are registered before any page mounts. On
@@ -87,6 +89,8 @@ export function Workspace({ documentId }: { documentId: string | null }) {
   const [searchFocusKey, setSearchFocusKey] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [organizing, setOrganizing] = useState(false);
+  const [brightening, setBrightening] = useState(false);
+  const hasScans = useHasScans(documentId, session, !phone);
   /** the Word file open on the Word screen (over the PDF workspace) */
   const [word, setWord] = useState<File | null>(null);
   /** "Nhận dạng chữ (OCR)": of the open PDF, or of files picked for it */
@@ -246,6 +250,8 @@ export function Workspace({ documentId }: { documentId: string | null }) {
         onScan={() => setScanning(true)}
         onPages={() => setOrganizing(true)}
         onOcr={canOcr ? () => setOcr({ kind: 'document' }) : undefined}
+        onBrighten={() => setBrightening(true)}
+        hasScans={hasScans}
         onSearch={openSearch}
         onExport={session.exportPdf}
         onClose={() => void session.closeDocument()}
@@ -314,6 +320,11 @@ export function Workspace({ documentId }: { documentId: string | null }) {
       )}
       {organizing && documentId && !session.switching && (
         <PageOrganizer session={session} fileName={session.fileName} onClose={() => setOrganizing(false)} />
+      )}
+      {brightening && documentId && !session.switching && (
+        <Suspense fallback={null}>
+          <BrightenDialog documentId={documentId} session={session} onClose={() => setBrightening(false)} />
+        </Suspense>
       )}
       {merging && (
         <Suspense fallback={null}>

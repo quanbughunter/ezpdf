@@ -46,9 +46,18 @@ export const MISS = 'MISS';
 
 type Plane = Float32Array<ArrayBuffer>;
 
-/** Area average of the three channels down to w × h. */
-function shrink(img: Img, w: number, h: number): [Plane, Plane, Plane] {
-  const out: [Plane, Plane, Plane] = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)];
+/**
+ * The three channels down to w × h, twice: the plain average of each cell,
+ * and the average of its brighter half (by green). Thin strokes in a cell (a
+ * stamp's lettering, fine print) grey the plain average; the brighter half
+ * is the paper between them, so a dense stamp shows the paper's own light
+ * there (see paperLight). A cell of paper alone comes out a hair above its
+ * average (half the noise), a cell all ink stays ink.
+ */
+function shrink(img: Img, w: number, h: number): { mean: [Plane, Plane, Plane]; upper: [Plane, Plane, Plane] } {
+  const n = w * h;
+  const mean: [Plane, Plane, Plane] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const upper: [Plane, Plane, Plane] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
   const W = img.width, H = img.height, d = img.data;
   for (let y = 0; y < h; y++) {
     const ya = Math.floor((y * H) / h), yb = Math.max(ya + 1, Math.floor(((y + 1) * H) / h));
@@ -64,12 +73,28 @@ function shrink(img: Img, w: number, h: number): [Plane, Plane, Plane] {
         }
       }
       const k = 1 / ((yb - ya) * (xb - xa));
-      out[0][y * w + x] = r * k;
-      out[1][y * w + x] = g * k;
-      out[2][y * w + x] = b * k;
+      const q = y * w + x;
+      mean[0][q] = r * k;
+      mean[1][q] = g * k;
+      mean[2][q] = b * k;
+      const cut = g * k;
+      let ur = 0, ug = 0, ub = 0, un = 0;
+      for (let yy = ya; yy < yb; yy++) {
+        let i = (yy * W + xa) * 4;
+        for (let xx = xa; xx < xb; xx++, i += 4) {
+          if (d[i + 1] < cut) continue;
+          ur += d[i];
+          ug += d[i + 1];
+          ub += d[i + 2];
+          un++;
+        }
+      }
+      upper[0][q] = ur / un;
+      upper[1][q] = ug / un;
+      upper[2][q] = ub / un;
     }
   }
-  return out;
+  return { mean, upper };
 }
 
 /**
@@ -358,7 +383,7 @@ export function paperLight(img: Img): PaperLight {
   const med = Math.max(4, Math.round(g * 0.04));
   const env = Math.max(4, Math.round(g * 0.05));
   const fill = Math.max(4, Math.round(g * 0.06));
-  const planes = shrink(img, w, h);
+  const { mean: planes, upper } = shrink(img, w, h);
   const closed = planes.map((p) => rank(rank(p, w, h, close, true), w, h, close, false));
   // the median on a half-size grid (it only has to be right in broad areas), then back
   const mid = closed.map((p) => {
@@ -412,7 +437,42 @@ export function paperLight(img: Img): PaperLight {
     }
     return out;
   }) as [Plane, Plane, Plane];
+  liftUnderStrokes(light, upper, paper, picture, w, h, close);
   return { w, h, light, paper, printed, picture };
+}
+
+/** How far the light may rise under fine strokes: under the "Màu sạch" threshold (0.12). */
+const LIFT = 1.12;
+
+/**
+ * Dense fine strokes (a stamp pressed over a band of lettering, fine print)
+ * grey every cell they cross, so the light found there is a little too dark
+ * and the strokes look fainter than they are. The brighter half of the
+ * cells, closed like the rest, is the paper's own light: where it is
+ * brighter the light rises to it, by at most LIFT. Where the brighter half is
+ * brighter for another reason (the sunny side of a hard shadow's edge, a
+ * cell wide), a pixel can so look up to 1 − 1/LIFT darker than the paper:
+ * still under the threshold, still paper. Pictures keep their light. The
+ * brighter half of plain paper sits half its noise above the average; that
+ * is measured on the page and taken off first.
+ */
+function liftUnderStrokes(light: [Plane, Plane, Plane], upper: Plane[], paper: Plane, picture: Plane, w: number, h: number, close: number) {
+  const n = w * h;
+  const closed = upper.map((p) => rank(rank(p as Plane, w, h, close, true), w, h, close, false));
+  // the noise's share on plain paper: the middle ratio of brighter half to light over the paper
+  const ratios: number[] = [];
+  for (let i = 0; i < n; i += 3) if (paper[i] > 0.9 && picture[i] < 0.01 && light[1][i] > 16) ratios.push(closed[1][i] / light[1][i]);
+  ratios.sort((a, b) => a - b);
+  const bias = ratios.length > 50 ? Math.min(1.08, Math.max(1, ratios[ratios.length >> 1])) : 1;
+  for (let c = 0; c < 3; c++) {
+    const L = light[c], U = closed[c];
+    for (let i = 0; i < n; i++) {
+      const keep = 1 - picture[i];
+      if (keep <= 0) continue;
+      const up = Math.min(U[i] / bias, L[i] * LIFT);
+      if (up > L[i]) L[i] += (up - L[i]) * keep;
+    }
+  }
 }
 
 /**
@@ -493,15 +553,26 @@ export function clean(img: Img, stats?: (s: CleanStats) => void): Img {
   const strong = new Float32Array(n);
   const BINS = 2048; // histogram of the strength, -1 … 1
   const hist = new Uint32Array(BINS);
+  // the colour of the neighbourhood, on a half-size grid: red and blue against green, and
+  // the strength (see tinted below)
+  const hw = Math.ceil(width / 2), hh = Math.ceil(height / 2);
+  const d0 = new Float32Array(hw * hh), d2 = new Float32Array(hw * hh), he = new Float32Array(hw * hh);
   for (let y = 0; y < height; y++) {
     const [lr, lg, lb] = rows(y);
+    const hrow = (y >> 1) * hw;
     for (let x = 0, p = y * width, o = p * 4; x < width; x++, p++, o += 4) {
       const a0 = 1 - data[o] / lr[x], a1 = 1 - data[o + 1] / lg[x], a2 = 1 - data[o + 2] / lb[x];
       const e = a0 > a1 ? (a0 > a2 ? a0 : a2) : a1 > a2 ? a1 : a2;
       strong[p] = e;
       hist[Math.min(BINS - 1, Math.max(0, Math.round(((e + 1) / 2) * (BINS - 1))))]++;
+      const q = hrow + (x >> 1);
+      const c0 = a0 > 0 ? a0 : 0, c1 = a1 > 0 ? a1 : 0, c2 = a2 > 0 ? a2 : 0;
+      d0[q] += c0 - c1;
+      d2[q] += c2 - c1;
+      he[q] += e > 0 ? e : 0;
     }
   }
+  const tinted = tintedMarks(d0, d2, he, hw, hh, width, height);
   const at = (q: number) => {
     const want = q * n;
     let acc = 0;
@@ -548,7 +619,11 @@ export function clean(img: Img, stats?: (s: CleanStats) => void): Img {
         // coloured marks (a pale fill, a light highlighter) count as ink much sooner than grey
         // ones (dirt, smears): colourful for their strength, and clearly so
         const chroma = e - Math.min(a0, a1, a2);
-        const colourful = Math.min(1, Math.max(0, (chroma / e - 0.3) / 0.3)) * Math.min(1, Math.max(0, (chroma - 0.04) / 0.04));
+        const own = Math.min(1, Math.max(0, (chroma / e - 0.3) / 0.3)) * Math.min(1, Math.max(0, (chroma - 0.04) / 0.04));
+        // a faint stamp's strokes are too pale to be colourful one by one, but all of the same
+        // colour together (see tintedMarks)
+        const near = tinted[((y >> 1) * hw + (x >> 1))] / 255;
+        const colourful = own > near ? own : near;
         const t = threshold * (1 - 0.8 * colourful);
         if (e > t) {
           const s = Math.min(1, (e - t) / Math.max(0.05, inkLevel - t));
@@ -576,8 +651,113 @@ export function clean(img: Img, stats?: (s: CleanStats) => void): Img {
     }
   }
   const specks = removeSpecks(out, keep, width, height);
+  clearEdges(out, width, height);
   stats?.({ threshold, inkLevel, specks });
   return { width, height, data: out };
+}
+
+/** a strip at an edge is at most this share of the page's side */
+const EDGE_BAND = 0.025;
+
+/**
+ * What is not the sheet, along an edge: the table, the scanner's lid or the
+ * next page peeking in as a thin strip against the edge. From every point of
+ * an edge the non-white pixels are followed inwards (a line of white at the
+ * very edge, JPEG's border, is stepped over), at most 2.5 % of the page; a
+ * stretch of the edge where such pixels run on for a tenth of its length or
+ * more becomes white to that depth. Print stays clear of the edge, so it
+ * never starts at the edge's own pixels.
+ */
+function clearEdges(out: Uint8ClampedArray, width: number, height: number) {
+  const inked = (x: number, y: number) => {
+    const o = (y * width + x) * 4;
+    return out[o] < 235 || out[o + 1] < 235 || out[o + 2] < 235;
+  };
+  // i runs along the edge, k inwards from it
+  const edges: [len: number, deep: number, at: (i: number, k: number) => [number, number]][] = [
+    [width, height, (i, k) => [i, k]],
+    [width, height, (i, k) => [i, height - 1 - k]],
+    [height, width, (i, k) => [k, i]],
+    [height, width, (i, k) => [width - 1 - k, i]],
+  ];
+  for (const [len, deep, at] of edges) {
+    const limit = Math.max(2, Math.round(deep * EDGE_BAND));
+    const depth = new Int32Array(len);
+    for (let i = 0; i < len; i++) {
+      let k = 0;
+      if (!inked(...at(i, 0)) && inked(...at(i, 1))) k = 1;
+      let d = 0;
+      for (; k < limit && inked(...at(i, k)); k++) d = k + 1;
+      depth[i] = d;
+    }
+    for (let s = 0; s < len; ) {
+      if (!depth[s]) {
+        s++;
+        continue;
+      }
+      // a stretch: inked points with gaps of at most two
+      let e = s;
+      for (let j = s + 1; j < len && j - e <= 3; j++) if (depth[j]) e = j;
+      if (e - s + 1 >= len * 0.1) {
+        for (let i = s; i <= e; i++) {
+          for (let k = 0; k < depth[i]; k++) {
+            const [x, y] = at(i, k);
+            const o = (y * width + x) * 4;
+            out[o] = out[o + 1] = out[o + 2] = 255;
+          }
+        }
+      }
+      s = e + 1;
+    }
+  }
+}
+
+/**
+ * Faint coloured marks (0–255 per cell of the half-size grid): where the ink
+ * of a small neighbourhood, taken together, leans clearly one way in colour.
+ * A stamp pressed lightly is only a little darker than the paper, and each of
+ * its pixels only a little bluish, so one by one it looks like dirt; over a
+ * few pixels its strokes all lean the same way, while the paper's grain and
+ * the camera's noise cancel out, grey dirt does not lean at all, and the
+ * colour fringes JPEG leaves round black letters drown in the letters' own
+ * strength.
+ * d0, d2: sums of (red − green), (blue − green) absorption per cell; e: sums of
+ * the strength.
+ */
+function tintedMarks(d0: Plane, d2: Plane, e: Plane, hw: number, hh: number, width: number, height: number): Uint8Array {
+  for (let y = 0; y < hh; y++) {
+    const ny = Math.min(2, height - 2 * y);
+    for (let x = 0; x < hw; x++) {
+      const k = 1 / (ny * Math.min(2, width - 2 * x));
+      const q = y * hw + x;
+      d0[q] *= k;
+      d2[q] *= k;
+      e[q] *= k;
+    }
+  }
+  const r = Math.max(1, Math.round(Math.max(hw, hh) / 600));
+  const D0 = boxBlur(d0, hw, hh, r), D2 = boxBlur(d2, hw, hh, r), E = boxBlur(e, hw, hh, r);
+  const out = new Uint8Array(hw * hh);
+  for (let q = 0; q < out.length; q++) {
+    const a = D0[q], b = D2[q];
+    const hi = a > b ? (a > 0 ? a : 0) : b > 0 ? b : 0;
+    const lo = a < b ? (a < 0 ? a : 0) : b < 0 ? b : 0;
+    const chroma = hi - lo;
+    const lean = chroma / Math.max(0.03, E[q]);
+    const v = Math.min(1, Math.max(0, (lean - 0.12) / 0.1)) * Math.min(1, Math.max(0, (chroma - 0.008) / 0.01));
+    out[q] = Math.round(v * 255);
+  }
+  // a stamp worn grey in places: where tinted strokes are many around, the grey strokes
+  // between them are part of the same stamp and count as half coloured
+  const R = Math.max(2, Math.round(Math.max(hw, hh) * 0.02));
+  const many = new Float32Array(hw * hh);
+  for (let q = 0; q < many.length; q++) many[q] = out[q] >= 128 ? 1 : 0;
+  const density = blur3(many, hw, hh, R);
+  for (let q = 0; q < out.length; q++) {
+    const zone = Math.min(1, Math.max(0, (density[q] - 0.02) / 0.04)) * 0.6 * 255;
+    if (zone > out[q]) out[q] = Math.round(zone);
+  }
+  return out;
 }
 
 /**

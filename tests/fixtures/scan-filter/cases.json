@@ -58,6 +58,18 @@
     "photo_suit": 17,
     "photo_ground": 18
    }
+  },
+  "notice": {
+   "truth": "notice-truth.png",
+   "labels": "notice-labels.png",
+   "label_ids": {
+    "paper": 0,
+    "print": 1,
+    "title": 2,
+    "stamp": 3,
+    "signature": 4,
+    "barcode": 20
+   }
   }
  },
  "cases": [
@@ -106,6 +118,16 @@
     "x0": 0.3,
     "dx": 0.04,
     "sigma": 0.055
+   }
+  },
+  {
+   "name": "notice",
+   "file": "notice.jpg",
+   "note": "bản sao xám cả trang, con dấu xanh xám rất mờ dưới chữ ký, mép bàn lọt vào mép dưới",
+   "doc": "notice",
+   "strip": {
+    "y0": 1747,
+    "x1": 496
    }
   }
  ]

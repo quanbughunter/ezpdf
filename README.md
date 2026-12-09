@@ -2,11 +2,12 @@
 
 Ứng dụng đọc và chỉnh PDF (và sửa nhẹ tệp Word) chạy trên trình duyệt, desktop và Android. Mọi xử lý diễn ra trên thiết bị: tài liệu không bao giờ bị tải lên đâu cả.
 
-**Trạng thái: bản 0.9.8.** Đã chạy trên điện thoại Android thật (Galaxy S24 Ultra) và trên Windows. Web app (cả trên iPhone): **https://quanbughunter.github.io/ezpdf/**. Bộ cài Windows và APK Android của mỗi phiên bản: **https://github.com/quanbughunter/ezpdf/releases/latest**. Tính năng: thumbnail, tìm kiếm, ô chữ tiếng Việt khớp tệp xuất, tô sáng, ghi chú dán, ảnh, chữ ký, xoay trang lưu vào tệp, bản nháp tự lưu, xuất PDF mới, và:
+**Trạng thái: bản 0.9.9.** Đã chạy trên điện thoại Android thật (Galaxy S24 Ultra) và trên Windows. Web app (cả trên iPhone): **https://quanbughunter.github.io/ezpdf/**. Bộ cài Windows và APK Android của mỗi phiên bản: **https://github.com/quanbughunter/ezpdf/releases/latest**. Tính năng: thumbnail, tìm kiếm, ô chữ tiếng Việt khớp tệp xuất, tô sáng, ghi chú dán, ảnh, chữ ký, xoay trang lưu vào tệp, bản nháp tự lưu, xuất PDF mới, và:
 
 - **Tệp Word** (bản 0.8.0, hình vẽ và công thức từ 0.8.1, ảnh mọi định dạng, phóng to, phông và cỡ chữ từ 0.8.2, chia trang và điểm dừng tab từ 0.8.3, điện thoại đọc trước và phông đúng độ rộng từ 0.8.4, hình nổi có chữ chạy quanh và mũ góc MathType từ 0.8.5, ngoặc MathType vẽ giống nhau trên mọi máy và bảng thông tin tệp từ 0.8.6): mở `.docx` ngay trên máy, sửa chữ, đậm/nghiêng/gạch chân, đổi phông và cỡ chữ, thêm và xóa đoạn, sửa chữ trong bảng, rồi lưu ra `… (ezPDF).docx`. Chia trang như Word (đầu trang, chân trang, số trang trên từng tờ), tab dừng đúng điểm dừng; điện thoại mở tệp để đọc (chạm không bật bàn phím, chạm hai lần để phóng, **Sửa** khi cần sửa), cả trang thu nhỏ vừa màn hình; phông Times New Roman, Arial, Calibri, Palatino Linotype giữ đúng độ rộng chữ cả trên máy không có chúng. Phóng to, thu nhỏ bằng nút, Ctrl + lăn chuột hay hai ngón. Ảnh mọi định dạng (cả TIFF, EPS, PICT), hình vẽ, hộp chữ, nhóm hình, công thức Word và MathType, biểu đồ, SmartArt, chú thích cuối trang hiện đúng như hình; chữ quanh công thức sửa được. Phần không sửa được ghi lại y như cũ; đoạn theo dõi thay đổi, ô điều khiển nội dung chỉ xem. Nút ⓘ hiện thông tin tệp (tên, đường dẫn trên Android, dung lượng, tác giả, ngày tạo…), có nút chép. Xem `docs/11-word.md`.
 - **Bộ công cụ** (bản 0.7.0, tên cũ “Sắp xếp trang”; từ 0.8.0 nằm cạnh nút Chia sẻ): thêm trang từ PDF khác, từ ảnh quét hay trang trắng; kéo thả để đổi chỗ (trên điện thoại: giữ rồi kéo); xoay, xóa; trích các trang chọn ra tệp mới; tách tài liệu thành nhiều tệp (từ 0.9.3: bấm cây kéo giữa hai trang để đặt vết cắt, hoặc nhập số trang). Từ 0.9.4 có **Gộp PDF** trên màn đầu: chọn nhiều tệp, sắp thứ tự, gộp thành một tệp. Áp dụng một lần, hoàn tác được. Quét xong có thể **Thêm vào tài liệu này**. Xem `docs/10-sap-xep-trang.md`.
 - **Kéo trang bằng chuột** (bản 0.6.0, phím P, giữ Space để kéo tạm): mặc định trên máy có chuột. Trên điện thoại, một ngón cuộn trang như trước.
+- **Làm sáng bản quét** (bản 0.9.9; máy tính: nút mặt trời cạnh In khi tài liệu có trang quét, điện thoại: ⋮): PDF scan nền xám thành giấy trắng, chữ đậm rõ, con dấu và màu giữ nguyên, rồi bấm **In** ngay trên thanh báo. Xem trước Trước/Sau, chọn Màu sạch, Làm sáng, Xám hay Đen trắng, chọn trang. Chỉ ảnh quét được thay tại chỗ (lớp chữ OCR, ghi chú, trang chữ giữ nguyên), hoàn tác được. Bộ lọc Màu sạch (cả khi quét) nay giữ được con dấu rất mờ và bỏ dải mép bàn ở mép ảnh. Xem `docs/17-lam-sang-ban-quet.md`.
 - **Chép chữ** (bản 0.9.8): bôi đen chữ trên trang bằng công cụ chọn (phím V) rồi Ctrl C, hoặc bấm nút **Sao chép** hiện cạnh chỗ bôi đen; dán được vào Zalo, Word… Bấm lại một kết quả tìm kiếm thì luôn quay về đúng chỗ đó.
 - **Chia sẻ** (bản 0.6.0): gửi đúng tệp “Xuất PDF” qua Zalo, Telegram, thư… Windows: chép tệp để dán (Ctrl V), cửa sổ chia sẻ của Windows, hiện tệp trong thư mục. Android và trình duyệt: bảng chia sẻ của hệ điều hành.
 - **In** (bản 0.6.0, Ctrl P): Android in thẳng tệp PDF qua dịch vụ in của máy; Windows và trình duyệt in ảnh trang 300 dpi qua hộp thoại in. Từ 0.9.6 bản Windows dùng hộp thoại In của chính Windows, giấy in không còn ngày giờ, tên tệp, địa chỉ `tauri.localhost`. Xem `docs/08-keo-trang-chia-se-in.md`, `docs/15-bo-loc-quet-va-in.md`.
@@ -126,6 +127,7 @@ src/
     text-edit.tsx        công cụ Sửa chữ có sẵn: khung các dòng trên trang, thanh sửa, báo phông
     output-actions.tsx   nút Chia sẻ (menu trên Windows), In, menu ⋮ trên điện thoại, thông báo, tiến độ in
     print/print-pages.ts in trong trình duyệt và desktop: ảnh trang 300 dpi, mỗi khổ một trang CSS, window.print
+    brighten/            Làm sáng bản quét: hộp thoại (BrightenDialog.tsx: xem trước, kiểu, trang), has-scans.ts (tài liệu có trang quét không)
     to-images/           Xuất thành ảnh: hộp thoại (ImagesDialog.tsx), tạo ảnh từng trang (to-images.ts), định dạng, dpi, tên tệp (plan.ts)
     scan/ScanDialog.tsx  màn quét: căn 4 góc (kính lúp), xem trang, Tạo PDF
     images/              ảnh và chữ ký: chuẩn bị ảnh, đặt lên trang, hộp thoại chữ ký, vá lỗi stamp (G10–G12)
@@ -139,7 +141,7 @@ src/
     viewer/free-text.tsx ô chữ: vẽ bằng bộ ngắt dòng của bước xuất, sửa, tự giãn
     viewer/touch-guard.ts  cảm ứng: chụm hai ngón chỉ để phóng, một ngón chỉ để cuộn ở chế độ Chọn
     viewer/hand.ts       bàn tay: chế độ kéo trang, công cụ nghỉ (bàn tay / chọn), giữ Space để kéo
-  scan/                quét: detect.ts (tìm tờ giấy), geometry.ts (phối cảnh, tỉ lệ thật), process.ts (làm phẳng, làm sáng), filters.ts (bộ lọc: Màu sạch, Xám, Đen trắng),
+  scan/                quét: detect.ts (tìm tờ giấy), geometry.ts (phối cảnh, tỉ lệ thật), process.ts (làm phẳng, làm sáng), filters.ts (bộ lọc: Làm sáng, Màu sạch, Xám, Đen trắng; dùng cả cho Làm sáng bản quét),
                        jpeg-pdf.ts (PDF từ JPEG), scan.worker.ts
   components/ui/       component shadcn/ui (chép vào, sửa được)
   engine/
@@ -155,6 +157,7 @@ src/
     text-edit.ts           sửa chữ có sẵn: gom dòng (ngắt ở đường kẻ bảng), thay đối tượng chữ, chọn phông, đọc lại để kiểm;
                            bỏ tô sáng (removeMarks)
     marks.ts               nhận ra dải tô sáng dưới chữ, đường kẻ bảng, gom đoạn tô liền nhau, nhóm và tên màu
+    scan-clean.ts          Làm sáng bản quét: trang nào là trang quét, lọc ảnh quét và thay vào đúng chỗ (JPEG / xám)
 public/fonts/          ezPDF Sans VN (subset Noto Sans: Latin, Việt, Kirin, Hy Lạp; SIL OFL 1.1, đã đổi tên); metric/: Tinos, Arimo, Carlito (OFL), ezPDF Pagella (GUST) cùng độ rộng chữ với phông của Word
 public/icons/, manifest.webmanifest   biểu tượng và manifest của web app
 build/                 plugin Vite: service worker (danh sách tệp của bản build), CSP cho bản web
@@ -166,7 +169,7 @@ tests/                 engine-proof.ts, m3-engine-probe.ts, storage-*, fixtures,
 scripts/               e2e*.cjs, smoke-desktop.cjs, perf-big.cjs, verify_*.py, inspect_export.py, make_*.py
 docs/                  đánh giá engine, kết quả mốc 1–4, sửa chữ và quét (07), kéo trang, chia sẻ, in (08), web app trên iPhone (09),
                        sắp xếp trang (10), tệp Word (11), xuất thành ảnh (12), OCR (13), bỏ tô sáng (14), bộ lọc quét và in (15),
-                       kế hoạch, bằng chứng
+                       tìm kiếm và chép chữ (16), làm sáng bản quét (17), kế hoạch, bằng chứng
 ```
 
 ## Nguyên tắc kiến trúc

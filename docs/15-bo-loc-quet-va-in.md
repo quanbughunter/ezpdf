@@ -153,3 +153,13 @@ Bản 0.9.6 trượt 2 điểm mới (vệt bóng của Làm sáng, mặt cháy 
 `e2e:scan` 28/28 (9 ảnh chụp giả lập: giấy 255±0, mực đậm hơn ảnh, dấu đỏ còn đỏ).
 
 **Giới hạn thêm:** bóng rất đậm (dưới khoảng 1/3 độ sáng của giấy, như nắng gắt bên cạnh bóng râm) có thể còn hơi xám. Bộ lọc đã chọn để như vậy thay vì làm cháy ảnh hay chữ. Trên giấy hoa văn (hộ chiếu, giấy tờ), chữ nhãn in nhạt và mảnh có thể nhạt đi ở Màu sạch; khi đó dùng Làm sáng.
+
+## 6. Bản 0.9.9: con dấu rất mờ, mép bàn
+
+Khi đưa bộ lọc vào **Làm sáng bản quét** (`docs/17-lam-sang-ban-quet.md`), thử với một bản scan thật nền xám thì Màu sạch xóa gần hết con dấu xanh xám rất mờ. Đã sửa ngay trong `filters.ts`, nên ảnh quét bằng điện thoại cũng được lợi:
+
+- nét mờ cùng ngả về một màu trong một vùng nhỏ được tính là mực (`tintedMarks`); phần con dấu đã phai xám quanh đó tính là nửa có màu;
+- ánh sáng dưới chỗ nét dày đặc không còn bị tính tối (`liftUnderStrokes`, nâng tối đa 12 %);
+- dải mép bàn, nắp máy scan sát mép ảnh thành trắng (`clearEdges`, tối đa 2,5 % trang).
+
+Trang thử mới `notice` (bản sao xám, con dấu rất mờ, mép bàn ở đáy). `test:scan-filter` 194/194; chi tiết ở `docs/17`, mục 3 và 4.

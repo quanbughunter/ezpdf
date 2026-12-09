@@ -22,6 +22,13 @@ down beside the photo): with "Màu sạch" the patterned paper turns white
 burnt out nor drained of colour, the stamp keeps its hue, the MRZ is black;
 with "Làm sáng" the shadow is gone (the paper in it within 6 levels of the
 paper beside it) and the hair stays black too.
+
+The certificate copied grey all over (notice-truth.png), a faint grey-blue
+stamp under a signature: "Màu sạch", "Xám", "Đen trắng" turn the grey paper
+white (99 %) with the print, the title and the barcode black; "Màu sạch",
+"Làm sáng" and "Xám" keep the stamp at least half as visible as in the
+document ("Màu sạch" keeps its hue within 25 degrees); the strip of table
+along the bottom edge turns white.
 --sheet also writes a contact sheet (PNG) per filter.
 """
 import json, os, sys
@@ -58,7 +65,10 @@ def hue_gap(a, b):
 ELEMENTS = {
     'report': ['print', 'title', 'stamp', 'signature', 'blue_ink', 'green_ink', 'highlight', 'grey_fill', 'blue_fill', 'picture', 'photo_bw', 'dark_box', 'pencil'],
     'passport': ['print', 'mrz', 'stamp', 'signature', 'photo_face', 'photo_hair', 'photo_suit', 'photo_ground'],
+    'notice': ['print', 'title', 'stamp', 'signature', 'barcode'],
 }
+# marks fainter than mid grey in the document itself: every pixel of them counts
+FAINT = {('notice', 'stamp')}
 BROAD = ('grey_fill', 'blue_fill', 'picture', 'highlight', 'photo_bw', 'dark_box', 'photo_face', 'photo_hair', 'photo_suit', 'photo_ground')
 
 
@@ -77,7 +87,7 @@ class Doc:
             m = self.labels == self.ids[k]
             if k in BROAD:
                 m = binary_erosion(m, iterations=3)
-            elif k != 'pencil':
+            elif k != 'pencil' and (name, k) not in FAINT:
                 m = m & (lum < 150)
             self.masks[k] = m
         self.truth_lab = {k: lab(self.truth[self.masks[k]].mean(0)) for k in self.elements}
@@ -85,7 +95,7 @@ class Doc:
 
 fixture_cases = {c['name']: c for c in meta['cases']}
 for case in exp['cases']:
-    for k in ('doc', 'band'):
+    for k in ('doc', 'band', 'strip'):
         if k in fixture_cases.get(case['name'], {}):
             case[k] = fixture_cases[case['name']][k]
 docs = {k: Doc(k, v) for k, v in meta.get('docs', {'report': {'truth': meta['truth'], 'labels': meta['labels'], 'label_ids': meta['label_ids']}}).items()}
@@ -179,6 +189,20 @@ for case in exp['cases']:
                 check(el['photo_bw']['dE'] <= 25, f'{tag}: black-and-white photo off (dE {el["photo_bw"]["dE"]})')
                 check(el['dark_box']['dE'] <= 20, f'{tag}: dark box off (dE {el["dark_box"]["dE"]})')
                 check(el['pencil']['seen'] >= 0.4, f'{tag}: pencil note faded (x{el["pencil"]["seen"]})')
+        elif doc.name == 'notice':
+            if fname in ('clean', 'gray', 'bw'):
+                check(white >= 0.99, f'{tag}: grey paper white {white:.2%} < 99 %')
+                check(dirty <= 0.005, f'{tag}: dirty paper {dirty:.2%} > 0.5 %')
+                check(max(el['print']['L'], el['title']['L'], el['barcode']['L']) <= 35, f'{tag}: print not black (L* {el["print"]["L"]}, {el["title"]["L"]}, {el["barcode"]["L"]})')
+            if fname in ('clean', 'brighten', 'gray'):
+                check(el['stamp']['seen'] >= 0.5, f'{tag}: faint stamp wiped out (x{el["stamp"]["seen"]})')
+            if fname in ('clean', 'gray', 'bw') and 'strip' in case:
+                st = case['strip']
+                gone = float((mn[st['y0']:, :st['x1']] >= 245).mean())
+                check(gone >= 0.95, f'{tag}: the table along the bottom edge still there ({gone:.0%} white)')
+            if fname == 'clean':
+                check(el['stamp'].get('hue', 99) <= 25, f'{tag}: faint stamp hue off by {el["stamp"].get("hue")}°')
+                check(el['signature'].get('hue', 99) <= 15, f'{tag}: signature hue off by {el["signature"].get("hue")}°')
         else:
             face_L = doc.truth_lab['photo_face'][0]
             if fname in ('clean', 'gray', 'bw'):

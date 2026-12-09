@@ -1,4 +1,5 @@
-import type { EditRequest, EditResponse, ExportRequest, ExportResponse, OcrPdfRequest, OcrPdfResponse, PageEncoding, PagesRequest, PagesResponse, RenderRequest, RenderResponse } from './export.worker';
+import type { CleanRequest, CleanResponse, EditRequest, EditResponse, ExportRequest, ExportResponse, OcrPdfRequest, OcrPdfResponse, PageEncoding, PagesRequest, PagesResponse, RenderRequest, RenderResponse } from './export.worker';
+import type { CleanFilter, CleanReport, ScanPageInfo } from './scan-clean';
 import type { OcrTextPage, PageScan } from './ocr-pdf';
 import type { TiffPage } from './tiff-write';
 import type { PageInfo, PlanPage } from './page-ops';
@@ -6,8 +7,8 @@ import type { FinalizeReport } from './vn-freetext-export';
 import type { EditReport, MarkReport, MoveReport, PageMark, TextLine } from './text-edit';
 import { PDFIUM_WASM_URL, VN_FONT_URL, VN_BOLD_FONT_URL } from './config';
 
-type Response = ExportResponse | EditResponse | RenderResponse | PagesResponse | OcrPdfResponse;
-type Request = ExportRequest | EditRequest | RenderRequest | PagesRequest | OcrPdfRequest;
+type Response = ExportResponse | EditResponse | RenderResponse | PagesResponse | OcrPdfResponse | CleanResponse;
+type Request = ExportRequest | EditRequest | RenderRequest | PagesRequest | OcrPdfRequest | CleanRequest;
 
 let worker: Worker | null = null;
 let seq = 0;
@@ -179,4 +180,33 @@ export async function buildPages(base: ArrayBuffer, extras: ArrayBuffer[], plan:
     [bytes, ...copies],
   );
   return { bytes: r.bytes, ms: r.ms };
+}
+
+// ---- "Làm sáng bản quét" ------------------------------------------------------
+
+/** Opens a copy for cleaning scans (a copy of `bytes` is sent); pages: which are scanned. */
+export async function openCleanSession(bytes: ArrayBuffer) {
+  const copy = bytes.slice(0);
+  const r = await call<{ id: number; ok: true; session: number; pages: ScanPageInfo[] }>({ kind: 'clean-open', bytes: copy, wasmUrl: PDFIUM_WASM_URL }, [copy]);
+  return { session: r.session, pages: r.pages };
+}
+
+/** One page as it is and as it would be (after: null when the page is not a scan), as JPEG. */
+export async function previewClean(session: number, pageIndex: number, filter: CleanFilter, dpi: number, rotation?: number) {
+  const r = await call<{ id: number; ok: true; before: Blob; after: Blob | null; width: number; height: number }>({ kind: 'clean-preview', session, pageIndex, filter, dpi, rotation });
+  return { before: r.before, after: r.after, width: r.width, height: r.height };
+}
+
+/** Cleans one page of the session's copy (null: not a scan, left as it is). */
+export async function cleanScanPage(session: number, pageIndex: number, filter: CleanFilter) {
+  return (await call<{ id: number; ok: true; report: CleanReport | null }>({ kind: 'clean-page', session, pageIndex, filter })).report;
+}
+
+/** The session's copy with the pages cleaned so far. */
+export async function saveCleaned(session: number) {
+  return (await call<{ id: number; ok: true; bytes: ArrayBuffer }>({ kind: 'clean-save', session })).bytes;
+}
+
+export function closeCleanSession(session: number): Promise<unknown> {
+  return call({ kind: 'clean-close', session }).catch(() => undefined);
 }
